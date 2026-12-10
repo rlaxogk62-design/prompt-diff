@@ -15,16 +15,24 @@ Claude Code에 질문을 보내면 화면 오른쪽에 보기 창이 뜹니다. 
 
 ## 설치
 
-- 데스크톱 앱: 질문 칸 옆 **+** → **Plugins** → **Add marketplace**에 `rlaxogk62-design/prompt-diff`를 넣고 →
-  **Add plugin**에서 prompt-diff를 고릅니다.
-- 터미널의 Claude Code 안: 아래 줄을 칩니다. 마켓플레이스를 더할지 물으면 `y`, 이어서 범위를 고릅니다
-  (user는 모든 폴더의 세션에서 기록, project는 지금 폴더에서만 기록).
+설치한 뒤 Claude Code에서 **새 세션**을 열면 붙습니다(이미 열려 있던 세션에는 붙지 않음).
+user 범위로 깔면 모든 폴더의 세션에서, project 범위면 그 폴더에서만 기록합니다.
+
+- 데스크톱 앱만 쓴다면: 앱의 **+** → **Plugins**로는 새 마켓플레이스를 더할 수 없어서, 앱에 들어 있는 Claude Code
+  (claude.exe)로 한 번 설치합니다(user 범위). Windows 키를 누르고 `powershell`을 쳐서 Windows PowerShell을 열고,
+  아래 한 줄을 붙여 넣은 뒤 Enter를 누릅니다. `Successfully installed plugin: prompt-diff@prompt-diff`가 나오면 됩니다.
+
+```powershell
+$c = Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*\claude-code" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; if ($c) { & $c.FullName plugin install prompt-diff --marketplace rlaxogk62-design/prompt-diff } else { 'claude.exe를 찾지 못했습니다 - 터미널용 Claude Code를 깔고 아래 명령 줄 방법을 쓰세요' }
+```
+
+- 터미널의 Claude Code 안: 아래 줄을 칩니다. 마켓플레이스를 더할지 물으면 `y`, 이어서 범위를 고릅니다.
 
 ```
 /plugin install prompt-diff --marketplace rlaxogk62-design/prompt-diff
 ```
 
-- 명령 줄(셸)에서:
+- 명령 줄(셸)에서 `claude` 명령이 잡히면:
 
 ```
 claude plugin install prompt-diff --marketplace rlaxogk62-design/prompt-diff
@@ -77,7 +85,7 @@ claude plugin install prompt-diff --marketplace rlaxogk62-design/prompt-diff
 ## 끄기·지우기
 
 - 터미널: `claude plugin disable prompt-diff`(끄기), `claude plugin uninstall prompt-diff`(지우기).
-  데스크톱 앱만 쓴다면 플러그인을 더한 곳(**+** → **Plugins**)에서 끕니다.
+  데스크톱 앱에서는 **+** → **Plugins** → **Manage plugins**에서 끄거나 지웁니다.
 - 기록까지 지우려면 플러그인을 끈 뒤 기록 폴더를 지웁니다.
 
 ## 한계
