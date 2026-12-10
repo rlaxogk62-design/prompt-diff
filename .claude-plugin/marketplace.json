@@ -1,0 +1,12 @@
+{
+  "name": "prompt-diff",
+  "owner": { "name": "prompt-diff" },
+  "description": "질문별 변경 기록 플러그인 하나를 담은 마켓플레이스입니다.",
+  "plugins": [
+    {
+      "name": "prompt-diff",
+      "source": "./",
+      "description": "질문마다 Claude가 바꾼 파일을 기록하고, 화면 오른쪽 창에 질문별 형광펜 색으로 칠해 보여 줍니다."
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+/* 질문별 변경 기록 — 보기 창. 바탕 토큰은 theme.css (Claude 데스크톱 앱 Code 탭 모양). */
+
+/* 질문 색: 8가지를 질문 순서대로 돌려 쓴다. --hs 선·지운 자리이자 칠의 바탕색.
+   어두운 바탕이라 칠(--hl)은 그 색을 비치게 깔고(45%) 칠 위 글자(--ht)는 밝게 — 글자 대비 6:1 넘음. 새 파일(--hn)은 더 옅게(20%) */
+.c0 { --hs: #E07A1F; }
+.c1 { --hs: #2F87D8; }
+.c2 { --hs: #4E9A2A; }
+.c3 { --hs: #D24E88; }
+.c4 { --hs: #7C5BD3; }
+.c5 { --hs: #1E9E86; }
+.c6 { --hs: #B39500; }
+.c7 { --hs: #D9603F; }
+.cg { --hs: #9A9A92; }
+.c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7, .cg {
+  --hl: color-mix(in srgb, var(--hs) 45%, transparent); --ht: var(--ink); --hn: color-mix(in srgb, var(--hs) 20%, transparent);
+}
+
+/* ── 위 도구 막대: 세션 고르기 · 상태 ───────────────────────────── */
+.topright { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.sess { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sess span { flex: none; white-space: nowrap; }
+.sess select { min-width: 0; max-width: 240px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.badge.run { color: var(--ink); }
+.badge.run::before { background: var(--accent); }
+.badge.off { color: var(--warn); }
+.badge.off::before { background: var(--warn); }
+
+.warnline { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: 12.5px; }
+.emptycard { max-width: 560px; margin: 32px auto; }
+.emptycard .steps { margin: 0; padding-left: 20px; line-height: 1.8; }
+.emptycard code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+/* ── 판: 왼쪽 질문 목록, 오른쪽 파일, 그 사이로 잇는 선 ─────────── */
+.board { position: relative; display: grid; grid-template-columns: minmax(190px, 250px) minmax(0, 1fr); column-gap: 56px; align-items: start; }
+.links { position: absolute; left: 0; top: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.links path { fill: none; stroke-width: 1.5; opacity: .7; transition: opacity .2s, stroke-width .2s; }
+.links circle { opacity: .9; transition: opacity .2s; }
+.links .dim { opacity: .1; }
+.links path.on { stroke-width: 2.4; opacity: 1; }
+.colhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 2px 0 8px; font: 600 12px var(--sans); color: var(--text); }
+.colhead .meta { font-weight: 400; font-size: 11.5px; color: var(--muted); }
+
+.qcol { position: sticky; top: calc(var(--bar) + 14px); z-index: 2; max-height: calc(100vh - var(--bar) - var(--status) - 28px);
+  overflow-y: auto; padding: 1px 2px 1px 1px; }
+.qs { list-style: none; margin: 0; padding: 0; }
+.q { margin: 0 0 6px; padding: 9px 11px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  cursor: pointer; transition: border-color .12s, box-shadow .12s, opacity .2s; }
+.q:hover { border-color: var(--line-2); }
+.q:focus-visible, .fh:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.q.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.board.act .q:not(.on) { opacity: .5; }
+.q .qn { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 11.5px; color: var(--muted); }
+.q .qn b { color: var(--ink); font-weight: 600; }
+.q .qt { display: -webkit-box; margin: 5px 0 0; overflow: hidden; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+  font-size: 13px; line-height: 1.6; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.q .qt span { padding: 1px 3px; border-radius: 3px; background: var(--hl); color: var(--ht);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.state { padding: 0 6px; border-radius: 5px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 18px; }
+.state.run { background: var(--accent-soft); color: var(--accent-ink); }
+.state.cut { background: var(--warn-bg); color: var(--warn); }
+
+/* ── 파일 카드: 칠한 줄과 그 앞뒤만 작게. 머리에 경로와 +더한 줄 −지운 줄 ── */
+.fc { position: relative; z-index: 2; margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.fc.can { cursor: pointer; transition: border-color .12s; }
+.fc.can:hover { border-color: var(--line-2); }
+.fh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px 7px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+.fh .fp, .oh .fp { margin-right: auto; font: 600 12.5px var(--code); color: var(--ink); overflow-wrap: anywhere; }
+.fcount { margin-left: 8px; font-weight: 600; white-space: nowrap; }
+.fcount .add { color: var(--add); }
+.fcount .del { margin-left: 4px; color: var(--del); }
+.fh .fbtns { flex: none; display: flex; gap: 6px; }               /* 두 버튼은 함께 줄을 넘긴다 */
+.fh .fbtn { padding: 2px 9px; font-size: 12px; }
+.fh .cnote { width: 100%; margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.fh .cnote.ok { color: var(--good); }
+.fh .cnote.warn { color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.chip { padding: 0 6px; border-radius: 4px; background: var(--hl); color: var(--ht); font-size: 11px; font-weight: 600; line-height: 18px; transition: opacity .2s; }
+.code { margin: 0; padding: 6px 12px 8px 0; font: 12px/1.65 var(--code); color: var(--text); tab-size: 4; }
+.ln { display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+.ln .no { padding-right: 12px; text-align: right; color: var(--faint); font-size: .92em; user-select: none; }
+.ln .tx { min-height: 1.65em; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.skip { margin: 2px 0; padding: 1px 0 1px 52px; background: var(--skip); font: 11.5px/1.7 var(--sans); color: var(--muted); }
+
+/* ── 열린 파일: 목록 대신 그 파일 전체. 머리줄은 내려가도 위에 붙어 있다 ── */
+.fcol.opened #files, .fcol.opened .legend { display: none; }
+.fc.open { cursor: auto; }
+.fc.open .oh { position: sticky; top: var(--bar); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+.fc.open .oh .fp { font-size: 13px; }
+.back { flex: none; }
+.fc.open .code { padding: 10px 16px 14px 0; font-size: 13px; line-height: 1.7; }
+.fc.open .ln { grid-template-columns: 48px minmax(0, 1fr); }
+.fc.open .ln .tx { min-height: 1.7em; }
+.oh .ro { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.oh .acts { flex: none; display: flex; gap: 6px; }                /* 그만두기·저장은 한 줄에 같이 */
+.ohmsg { width: 100%; margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.ohmsg.warn { color: var(--warn); }
+.ohmsg.ok { color: var(--good); }
+.ohmsg button { margin-left: 6px; padding: 1px 8px; font-size: 12px; }
+
+/* 직접 고치기: 칠한 글(뒤) 위에 글자만 투명한 글상자(앞)를 겹친다.
+   글꼴·크기·줄 높이·자간·줄바꿈 규칙이 둘이 같아야 칠이 글자 자리에 맞는다 */
+.fc.open.editing { border-color: var(--accent); }
+.ed .edw { position: relative; font-kerning: none; font-variant-ligatures: none; }
+.ed .edb { counter-reset: ln; }
+.ed .edb .no::before { counter-increment: ln; content: counter(ln); }
+.ed .dm { display: inline; position: relative; width: auto; height: auto; margin: 0; vertical-align: baseline; background: none; }
+.ed .dm::after { content: ""; position: absolute; left: -1.5px; top: 0; width: 3px; height: 1.2em; border-radius: 1px; background: var(--hs); }
+.ed .eta { position: absolute; top: 0; left: 48px; width: calc(100% - 48px); height: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 0; outline: 0; box-shadow: none; resize: none; overflow: hidden; background: transparent;
+  color: transparent; caret-color: var(--ink); font: inherit; letter-spacing: inherit; word-spacing: inherit;
+  font-kerning: none; font-variant-ligatures: none; text-indent: 0; text-transform: none; text-align: start; tab-size: 4;
+  white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.ed .eta:focus { border: 0; box-shadow: none; }
+.ed .eta::selection { background: rgba(217, 119, 87, .32); color: transparent; }
+mark.h { border-radius: 2px; background: var(--hl); color: var(--ht); transition: opacity .2s; }
+mark.h.new { background: var(--hn); }
+.dm { display: inline-block; width: 3px; height: 1.15em; margin: 0 2px; vertical-align: -0.2em; border-radius: 1px; background: var(--hs); transition: opacity .2s; }
+.board.act .code mark.h:not(.on), .board.act .code .dm:not(.on), .board.act .chip:not(.on) { opacity: .25; }
+.fc.gone { border-style: dashed; border-color: var(--line-2); }
+.fc.gone .tx { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hs); }
+.fnote { margin: 0; padding: 10px 12px 0; font-size: 12px; color: var(--muted); }
+.fnote:last-child { padding-bottom: 12px; }
+.legend, .fnote, .warnline, .emptycard .steps { word-break: keep-all; }
+.legend { margin: 6px 0 0; }
+
+/* 새로 붙는 카드는 차례로 올라오고, 다시 고친 카드는 테두리가 잠깐 그 질문 색 */
+@media (prefers-reduced-motion: no-preference) {
+  .fc.enter { animation: enter .35s cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--d, 0ms); }
+  .fc.flash { animation: flash 1.4s ease-out; }
+  .badge.run::before { animation: pulse 1.4s ease-in-out infinite; }
+}
+@keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes flash { from { border-color: var(--hs); } to { border-color: var(--line); } }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* ── 칠한 곳에 마우스를 올리면 ─────────────────────────────────── */
+.tip { position: fixed; z-index: 50; max-width: 380px; padding: 8px 11px; border: 1px solid var(--tip-line); border-radius: var(--radius);
+  background: var(--tip-bg); color: var(--tip-ink); font-size: 12px; line-height: 1.6; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.tip b { color: var(--accent); font-weight: 600; }
+.tip .lab { margin-top: 5px; color: var(--tip-2); font-size: 11.5px; }
+.tip .was { max-height: 180px; margin: 4px 0 0; padding: 5px 7px; overflow: hidden; border-radius: 4px; background: var(--tip-code);
+  font: 11.5px/1.6 var(--code); color: var(--tip-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 화면 오른쪽에 띄운 창(720~860px): 질문 칸을 줄여 파일 칸을 넓힌다 */
+@media (max-width: 860px) {
+  main { padding-left: 14px; padding-right: 14px; }
+  .board { grid-template-columns: minmax(160px, 200px) minmax(0, 1fr); column-gap: 40px; }
+}
+/* 좁은 창: 질문 목록을 위로, 선은 빼고 색으로만 */
+@media (max-width: 640px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .qcol { position: static; max-height: none; overflow: visible; }
+  .links { display: none; }
+  .sess span { display: none; }
+}

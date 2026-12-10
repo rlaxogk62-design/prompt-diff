@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#262624">
+<title>질문별 변경 기록</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>질문별 변경 기록</b></div>
+  <div class="topright">
+    <label class="sess hidden" id="sesswrap"><span>세션</span><select id="sess" aria-label="세션 고르기"></select></label>
+    <span class="badge" id="live">기록을 읽는 중</span>
+  </div>
+</header>
+
+<main>
+  <p class="warnline hidden" id="errors"></p>
+
+  <section class="card emptycard hidden" id="empty">
+    <div class="cardhead"><span class="kicker">시작</span>아직 기록된 질문이 없습니다</div>
+    <ol class="steps">
+      <li>Claude Code에서 일할 폴더로 세션을 엽니다<span class="hidden" id="demohint"> — 시험판은 <code id="demopath">prompt-diff\demo</code> 폴더</span>.</li>
+      <li>질문을 보냅니다. 이 창이 오른쪽에 저절로 뜨고, Claude가 고친 곳이 질문마다 다른 형광펜 색으로 칠해집니다.</li>
+    </ol>
+  </section>
+
+  <div class="board hidden" id="board">
+    <svg class="links" id="links" aria-hidden="true"></svg>
+    <aside class="qcol" id="qcol" aria-label="질문 목록">
+      <div class="colhead">질문 목록 <span class="meta">최근 질문이 위 · 누르면 그 질문만 진하게</span></div>
+      <ol class="qs" id="qs"></ol>
+    </aside>
+    <section class="fcol" aria-label="바뀐 파일">
+      <div class="colhead"><span id="fhead">바뀐 파일</span> <span class="meta" id="fmeta"></span></div>
+      <div id="files"></div>
+      <div id="open" class="hidden"></div>
+      <p class="note legend">진한 칠은 그 질문이 바꾼 곳, 옅은 칠은 그 질문이 새로 만든 파일, 세로 막대는 지운 자리, 점선 카드는 지운 파일, 회색은 질문 밖에서 바뀐 곳(창에서 직접 고친 곳 포함)입니다.
+        칠한 곳에 마우스를 올리면 바뀌기 전 글이 보이고, 파일을 누르면 VS Code로 그 파일이 열립니다(처음 칠한 줄로). '창에서 보기'를 누르면 이 창에서 칠한 채로 보며 '고치기'로 고칠 수 있습니다.</p>
+    </section>
+  </div>
+</main>
+
+<div class="tip hidden" id="tip" role="tooltip"></div>
+
+<footer class="foot">
+  <span class="fitem" id="dbitem">기록은 이 PC 안에만: <span id="dbdir">prompt-diff\data</span></span>
+  <span class="fitem fhint" title="같은 곳을 여러 질문이 고쳤으면 마지막 질문 색으로 칠합니다. 비밀 파일(.env 등)·글자가 아닌 파일·1MB 넘는 파일은 바뀐 사실만 남깁니다.">같은 곳을 여러 질문이 고쳤으면 마지막 질문 색 · 비밀·글자 아닌·1MB 넘는 파일은 바뀐 사실만</span>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

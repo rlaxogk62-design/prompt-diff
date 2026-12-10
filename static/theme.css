@@ -1,0 +1,74 @@
+/* 보기 창 바탕 — Claude 데스크톱 앱 Code 탭처럼 도구답게 보이게.
+   늘 어두운 바탕(Windows 설정과 상관없이) · 한 단 밝은 판 · 얇은 선 · 작은 시스템 글꼴 ·
+   고정폭 코드 · 주황 한 색(고른 것·상태·주요 버튼). 글꼴은 이 PC에 있는 것만 쓴다(인터넷에서 받지 않음). */
+
+:root {
+  color-scheme: dark;
+  --bg: #262624;            /* 바탕 */
+  --panel: #2B2B29;         /* 카드 머리 */
+  --surface: #30302E;       /* 카드 */
+  --surface-2: #3A3A37;     /* 칩·눌린 곳·코드 조각 */
+  --skip: #2B2B29;          /* 건너뛴 줄 띠 */
+  --line: #3B3B38;
+  --line-2: #51504B;
+  --ink: #FAF9F5;
+  --text: #DEDCD3;
+  --muted: #A6A49B;         /* 바탕 위 6:1, 카드 위 5.3:1 */
+  --faint: #8A887F;         /* 줄 번호 (카드 위 3.7:1) */
+  --accent: #D97757;        /* 주황: 고른 질문 테두리·상태 점·초점 */
+  --accent-strong: #B4532E; /* 주황 버튼 바탕 (흰 글자 5:1) */
+  --accent-hover: #9E4527;
+  --accent-soft: rgba(217, 119, 87, .2);
+  --accent-ink: #F0A88F;    /* 옅은 주황 위 글자 (5:1) */
+  --add: #6FBF8A; --del: #E8897E;
+  --good: #6FBF8A; --warn: #E2B35E; --warn-bg: #3A3022;
+  --tip-bg: #141413; --tip-ink: #FAF9F5; --tip-2: #B9B7AE; --tip-code: #2A2A28; --tip-line: #51504B;
+  /* 영문·기호는 Segoe UI가 먼저: 맑은 고딕이 먼저 잡으면 경로의 \ 가 ₩로 보인다 */
+  --sans: 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --code: 'Cascadia Mono', Consolas, 'Malgun Gothic', monospace;
+  --radius: 8px;
+  --bar: 44px;              /* 위 도구 막대 */
+  --status: 26px;           /* 아래 상태줄 */
+}
+
+* { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+  word-break: keep-all; overflow-wrap: break-word; }
+::selection { background: rgba(217, 119, 87, .28); }
+.hidden { display: none !important; }
+code { font-family: var(--code); }
+
+/* ── 위 도구 막대 ───────────────────────────────────────────── */
+.top { position: sticky; top: 0; z-index: 10; height: var(--bar); padding: 0 16px; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.brand { min-width: 0; }
+.brand b { font: 600 13.5px var(--sans); color: var(--ink); white-space: nowrap; }
+
+/* ── 버튼 · 고르기: 작은 사각 버튼, 주요 버튼만 주황으로 채움 ───────── */
+button { font: 500 12.5px/1.4 var(--sans); cursor: pointer; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 10px; transition: background-color .12s, border-color .12s; }
+button:hover:not(:disabled) { background: var(--surface-2); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:disabled { opacity: .5; cursor: wait; }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #FFFFFF; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+select { font: 12.5px var(--sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-2);
+  border-radius: 6px; padding: 3px 8px; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+textarea { font: inherit; }
+
+/* ── 본문 ───────────────────────────────────────────────────── */
+main { padding: 14px 20px calc(var(--status) + 24px); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 12px; }
+.cardhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--ink); font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+.kicker { padding: 0 6px; border-radius: 5px; background: var(--surface-2); color: var(--muted); font: 600 11px/18px var(--sans); }
+.note { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+/* ── 아래 상태줄 ─────────────────────────────────────────────── */
+.foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--status); padding: 0 16px; display: flex;
+  align-items: center; gap: 16px; background: var(--bg); border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.foot .fitem { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foot .fhint { flex: 1 1 0; text-align: right; }
+@media (max-width: 720px) { .foot .fhint { display: none; } }

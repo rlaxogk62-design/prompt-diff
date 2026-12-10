@@ -1,0 +1,2 @@
+# hooks\run.cmd는 cmd.exe가 읽는다 — 받는 PC의 git 설정과 상관없이 줄바꿈(CRLF)을 그대로 두게
+*.cmd -text
