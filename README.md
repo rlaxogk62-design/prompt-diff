@@ -20,7 +20,7 @@ user 범위로 깔면 모든 폴더의 세션에서, project 범위면 그 폴�
 
 - 데스크톱 앱만 쓴다면: 앱의 **+** → **Plugins**로는 새 마켓플레이스를 더할 수 없어서, 앱에 들어 있는 Claude Code
   (claude.exe)로 한 번 설치합니다(user 범위). Windows 키를 누르고 `powershell`을 쳐서 Windows PowerShell을 열고,
-  아래 한 줄을 붙여 넣은 뒤 Enter를 누릅니다. `Successfully installed plugin: prompt-diff@prompt-diff`가 나오면 됩니다.
+  아래 한 줄을 붙여 넣은 뒤 Enter를 누릅니다. 끝에 `Installed plugin: prompt-diff@prompt-diff`가 나오면 됩니다.
 
 ```powershell
 $c = Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*\claude-code" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; if ($c) { & $c.FullName plugin install prompt-diff --marketplace rlaxogk62-design/prompt-diff } else { 'claude.exe를 찾지 못했습니다 - 터미널용 Claude Code를 깔고 아래 명령 줄 방법을 쓰세요' }
