@@ -24,7 +24,20 @@ DEFAULTS = {
     "max_text_kb": 1024,
     "max_files": 20000,
     "port": 8796,
+    "history": True,
 }
+
+
+def program_version() -> str:
+    """이 프로그램의 판: 플러그인으로 깔렸으면 .claude-plugin/plugin.json의 version, 개발 폴더면 'dev'."""
+    try:
+        v = json.loads((HERE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
+        return str(v) if v else "dev"
+    except (OSError, ValueError, AttributeError):
+        return "dev"
+
+
+VERSION = program_version()
 
 
 def data_dir() -> Path:

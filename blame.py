@@ -6,7 +6,10 @@
 
 - 질문과 질문 사이에 질문 밖에서 바뀐 곳(사람이 직접 고침 등)은 GAP(-1)으로 칠한다.
 - 보기 창에서 직접 고쳐 저장한 곳은 USER(-2)로 칠한다 (색은 GAP과 같은 회색, 이름표만 다르다).
-- 지운 곳은 남은 글자가 없으므로 그 자리에 표시(mark)만 남기고, 지운 글은 묶음(group)에 적어 둔다.
+- 지운 곳은 남은 글자가 없으므로 지운 글을 묶음(group)에 적어 두고, 그 자리를 가리킨다.
+  · 줄 안에서 지운 글(kind del) → 그 글자 자리(marks). 창에서는 그 자리에 흐린 글 + 질문 색 취소선.
+  · 통째로 지운 줄(kind dl) → 다음 줄 앞(pre)이나, 파일 끝이면 마지막 줄 뒤(post). 창에서는 '−' 유령 줄.
+  · 한 낱말 안에서 바뀐 곳(AAA → AAB)은 지운 글자만 그 자리에 둔다: AA + 지운 A + 새 B.
 - 묶음 하나 = 한 질문이 한 번에 바꾼 덩어리. 마우스를 올리면 보여 줄 '바뀌기 전 글'을 함께 둔다.
 - 줄 맞추기와 낱말 쪼개기는 diffview와 같다. 바뀐 낱말끼리 닮았으면 글자 단위로 다시 견줘서
   AAA → AAB는 B만, '규칙을 → 규칙이'는 '이'만 칠한다.
@@ -19,7 +22,8 @@ from diffview import MAX_LINE, MAX_PAIR_CELLS, PAIR_MIN, TOKEN, WORD_MIN, split_
 
 BASE, GAP, USER = 0, -1, -2
 WORD = re.compile(r"\w+")
-WAS_MAX = 400          # 묶음에 적어 둘 '바뀌기 전 글'의 최대 길이
+WAS_MAX = 30000        # 묶음에 적어 둘 '바뀌기 전 글'의 최대 글자 수
+WAS_LINES = 300        # 지운 줄은 이만큼만 적고 나머지는 '… N줄 더'로 줄인다
 KEEP_MIN = 0.6         # 닮음 정도가 PAIR_MIN에 못 미쳐도, 짧은 쪽 줄의 이만큼이 그대로 남아 있으면 같은 줄로 본다
 KEEP_CHARS = 4         # 그 기준을 쓰려면 짧은 쪽 줄에 빈칸 아닌 글자가 이만큼은 있어야 한다
 KEEP_MAX_CELLS = 400   # 그 기준으로 견줄 줄 짝의 최대 수 (큰 덩어리는 건너뛴다)
@@ -39,14 +43,27 @@ def _kept_share(a: str, b: str) -> float:
     return kept / short
 
 
+def _clip(was: str) -> str:
+    if "\n" in was:
+        rows = was.split("\n")
+        if len(rows) > WAS_LINES:
+            was = "\n".join(rows[:WAS_LINES]) + f"\n… {len(rows) - WAS_LINES}줄 더"
+    if len(was) > WAS_MAX:
+        was = was[:WAS_MAX] + "…"
+    return was
+
+
 class Line:
-    """한 줄: 글, 글자마다 질문 번호(attr)·묶음 번호(gid), 지운 자리 표시(marks: 글자 자리 → 묶음 번호 목록)."""
+    """한 줄: 글, 글자마다 질문 번호(attr)·묶음 번호(gid), 줄 안에서 지운 자리(marks: 글자 자리 → 묶음 번호 목록),
+    이 줄 앞에서 통째로 지운 줄 묶음(pre), 파일 끝에서 통째로 지운 줄 묶음(post — 마지막 줄에만)."""
 
-    __slots__ = ("text", "attr", "gid", "marks")
+    __slots__ = ("text", "attr", "gid", "marks", "pre", "post")
 
-    def __init__(self, text, attr, gid, marks=None):
+    def __init__(self, text, attr, gid, marks=None, pre=None, post=None):
         self.text, self.attr, self.gid = text, attr, gid
         self.marks = marks or {}
+        self.pre = pre or []
+        self.post = post or []
 
 
 def _base_line(text) -> Line:
@@ -88,27 +105,63 @@ def _merge_gaps(ops, tokens) -> list:
 class Blame:
     def __init__(self):
         self.lines = []
-        self.groups = {}      # 묶음 번호 → {"q": 질문, "k": add·chg·del·new, "was": 바뀌기 전 글}
+        self.groups = {}      # 묶음 번호 → {"q": 질문, "k": add·chg·del·dl·new, "was": 바뀌기 전 글}
+        self.orphan = []      # 파일을 다 비웠을 때 붙일 줄이 없는 유령 줄 묶음 (다음에 들어오는 줄 앞에 붙인다)
+        self.swapped = set()  # 새 글로 바꾸면서 지운 글(del) 묶음 — 그 새 글이 다시 바뀌면 함께 사라진다
         self._next = 1
 
     # ── 묶음 ──
     def group(self, q, kind, was="") -> int:
         g = self._next
         self._next += 1
-        if len(was) > WAS_MAX:
-            was = was[:WAS_MAX] + "…"
-        self.groups[g] = {"q": q, "k": kind, "was": was}
+        self.groups[g] = {"q": q, "k": kind, "was": _clip(was)}
         return g
 
     @staticmethod
-    def _attach(line, pend) -> Line:
-        """앞에서 지운 줄의 표시를 이 줄 맨 앞에 붙인다."""
-        if not pend:
-            return line
-        marks = {k: list(v) for k, v in line.marks.items()}
-        marks[0] = list(pend) + marks.get(0, [])
-        pend.clear()
-        return Line(line.text, line.attr, line.gid, marks)
+    def _emit(out, line, pend):
+        """줄을 내보낸다. 바로 앞에서 통째로 지운 줄(pend)은 이 줄 앞 유령 줄로 붙이고,
+        이 줄 뒤에 달려 있던 유령 줄(파일 끝)은 다음에 나오는 줄 앞으로 넘긴다."""
+        post = line.post
+        if pend or post:
+            line = Line(line.text, line.attr, line.gid, line.marks, pend + line.pre)
+            pend[:] = post
+        out.append(line)
+
+    def _drop(self, lines, q, pend):
+        """통째로 지운 줄들 → 질문 q의 유령 줄 묶음(dl). 그 줄들에 달려 있던 옛 유령 줄은 제자리 순서대로 둔다."""
+        run = []
+
+        def flush():
+            if run:
+                pend.append(self.group(q, "dl", "\n".join(run)))
+                run.clear()
+
+        for ln in lines:
+            if ln.pre:
+                flush()
+                pend.extend(ln.pre)
+            run.append(ln.text)
+            if ln.post:
+                flush()
+                pend.extend(ln.post)
+        flush()
+
+    def _carry(self, ol, a1, a2, b1, marks, inside):
+        """옛 줄의 지운 자리 표시를 새 줄로 옮긴다. inside면 a1 <= 자리 < a2 전부(그대로 남은 부분).
+        아니면(그 자리부터 다시 바뀜) a1 자리의 표시만 — 그중 '바꾸면서 지운 글'은 그 새 글이 또 바뀌므로 뺀다
+        (1 → 2 → 3으로 두 번 고치면 마지막 질문이 지운 2만 남는다)."""
+        for off, gs in ol.marks.items():
+            if inside and a1 <= off < a2:
+                marks.setdefault(off - a1 + b1, []).extend(gs)
+            elif not inside and off == a1:
+                keep = [g for g in gs if g not in self.swapped]
+                if keep:
+                    marks.setdefault(b1, []).extend(keep)
+
+    def _swap_del(self, q, text) -> int:
+        g = self.group(q, "del", text)
+        self.swapped.add(g)
+        return g
 
     # ── 한 걸음: 지금 줄들 → new_text, 바뀐 글자는 질문 q의 칠 ──
     def start(self, text):
@@ -117,38 +170,43 @@ class Blame:
     def step(self, new_text, q, new_file=False):
         old, new = self.lines, split_lines(new_text or "")
         A = [ln.text for ln in old]
-        out, pend = [], []
+        out, pend = [], self.orphan
+        self.orphan = []
         for op, i1, i2, j1, j2 in SequenceMatcher(None, A, new, autojunk=False).get_opcodes():
             if op == "equal":
-                for k in range(i2 - i1):
-                    out.append(self._attach(old[i1 + k], pend))
+                for k in range(i1, i2):
+                    self._emit(out, old[k], pend)
             elif op == "delete":
-                pend.append(self.group(q, "del", "\n".join(A[i1:i2])))
+                self._drop(old[i1:i2], q, pend)
             elif op == "insert":
                 self._insert(new[j1:j2], q, "new" if new_file else "add", "", out, pend)
             else:
                 self._pair(old, i1, i2, new, j1, j2, q, out, pend)
-        if pend:                                    # 맨 끝을 지웠으면 마지막 줄 끝에 표시
+        if pend:                                    # 맨 끝을 지웠으면 마지막 줄 뒤 유령 줄로
             if out:
                 last = out[-1]
-                marks = {k: list(v) for k, v in last.marks.items()}
-                marks.setdefault(len(last.text), []).extend(pend)
-                out[-1] = Line(last.text, last.attr, last.gid, marks)
+                out[-1] = Line(last.text, last.attr, last.gid, last.marks, last.pre, last.post + pend)
             else:
-                out.append(Line("", [], [], {0: list(pend)}))
+                self.orphan = pend
         self.lines = out
+
+    def shown_lines(self) -> list:
+        """보여 줄 줄. 다 비운 파일이면 유령 줄을 달 빈 줄 하나."""
+        if not self.lines and self.orphan:
+            return [Line("", [], [], None, list(self.orphan))]
+        return self.lines
 
     def _insert(self, texts, q, kind, was, out, pend):
         g = self.group(q, kind, was)
         for t in texts:
-            out.append(self._attach(Line(t, [q] * len(t), [g] * len(t)), pend))
+            self._emit(out, Line(t, [q] * len(t), [g] * len(t)), pend)
 
     def _unpaired(self, old, alo, ahi, new, blo, bhi, q, out, pend):
-        gone = "\n".join(ln.text for ln in old[alo:ahi])
+        """짝 없는 덩어리: 옛 줄은 유령 줄로 먼저, 새 줄은 그 아래에 (바뀌기 전 글은 유령 줄이 보여 준다)."""
+        if ahi > alo:
+            self._drop(old[alo:ahi], q, pend)
         if bhi > blo:
-            self._insert(new[blo:bhi], q, "chg" if ahi > alo else "add", gone, out, pend)
-        elif ahi > alo:
-            pend.append(self.group(q, "del", gone))
+            self._insert(new[blo:bhi], q, "chg" if ahi > alo else "add", "", out, pend)
 
     def _pair(self, old, alo, ahi, new, blo, bhi, q, out, pend):
         """바뀐 덩어리 안에서 가장 닮은 줄끼리 짝짓고, 짝은 글자 단위로 칠을 물려준다."""
@@ -176,7 +234,7 @@ class Blame:
             self._unpaired(old, alo, ahi, new, blo, bhi, q, out, pend)
             return
         self._pair(old, alo, bi, new, blo, bj, q, out, pend)
-        out.append(self._attach(self._line_step(old[bi], new[bj], q), pend))
+        self._emit(out, self._line_step(old[bi], new[bj], q), pend)
         self._pair(old, bi + 1, ahi, new, bj + 1, bhi, q, out, pend)
 
     def _line_step(self, ol: Line, nt: str, q) -> Line:
@@ -185,8 +243,8 @@ class Blame:
             return ol
         n = len(nt)
         attr, gid, marks = [q] * n, [0] * n, {}
-        if len(ot) + n > MAX_LINE:
-            return Line(nt, attr, [self.group(q, "chg", ot)] * n)
+        if len(ot) + n > MAX_LINE:                  # 아주 긴 줄: 옛 줄은 유령 줄로, 새 줄은 통째로 칠
+            return Line(nt, attr, [self.group(q, "chg")] * n, None, ol.pre + [self.group(q, "dl", ot)], ol.post)
         ta, tb = TOKEN.findall(ot), TOKEN.findall(nt)
         oa, ob = _offsets(ta), _offsets(tb)
         ops = _merge_gaps(SequenceMatcher(None, ta, tb, autojunk=False).get_opcodes(), ta)
@@ -195,10 +253,9 @@ class Blame:
             if op == "equal":
                 attr[b1:b2] = ol.attr[a1:a2]
                 gid[b1:b2] = ol.gid[a1:a2]
-                for off, gs in ol.marks.items():
-                    if a1 <= off < a2:
-                        marks.setdefault(off - a1 + b1, []).extend(gs)
-            elif op == "delete":
+                self._carry(ol, a1, a2, b1, marks, True)
+            elif op == "delete":                    # 지운 글은 그 자리에 (옛 지운 자리 표시가 앞이면 그 뒤에)
+                self._carry(ol, a1, a2, b1, marks, False)
                 marks.setdefault(b1, []).append(self.group(q, "del", ot[a1:a2]))
             elif op == "insert":
                 gid[b1:b2] = [self.group(q, "add")] * (b2 - b1)
@@ -208,20 +265,20 @@ class Blame:
                 gid[b1:b2] = [g] * (b2 - b1)
                 if (i2 - i1 == 1 and j2 - j1 == 1 and WORD.fullmatch(x) and WORD.fullmatch(y)
                         and (x in y or y in x or SequenceMatcher(None, x, y, autojunk=False).ratio() >= WORD_MIN)):
-                    hit, gone_at = False, None
                     for cop, x1, x2, y1, y2 in SequenceMatcher(None, x, y, autojunk=False).get_opcodes():
                         if cop == "equal":
                             attr[b1 + y1:b1 + y2] = ol.attr[a1 + x1:a1 + x2]
                             gid[b1 + y1:b1 + y2] = ol.gid[a1 + x1:a1 + x2]
-                        elif y2 > y1:
-                            hit = True
-                        elif gone_at is None:
-                            gone_at = b1 + y1
-                    if not hit:                     # 글자만 지워졌으면(AAB → AA) 그 자리에 표시
-                        marks.setdefault(gone_at if gone_at is not None else b2, []).append(g)
-        if ops and ops[-1][0] == "equal" and len(ot) in ol.marks:   # 줄 끝 표시는 줄 끝이 그대로일 때만
-            marks.setdefault(n, []).extend(ol.marks[len(ot)])
-        return Line(nt, attr, gid, marks)
+                            self._carry(ol, a1 + x1, a1 + x2, b1 + y1, marks, True)
+                        elif x2 > x1:               # 낱말 안에서 지운 글자만 그 자리에 (AAA → AA[A]B)
+                            self._carry(ol, a1 + x1, a1 + x2, b1 + y1, marks, False)
+                            d = self._swap_del(q, x[x1:x2]) if y2 > y1 else self.group(q, "del", x[x1:x2])
+                            marks.setdefault(b1 + y1, []).append(d)
+                else:                               # 지운 글 다음에 새 글
+                    self._carry(ol, a1, a2, b1, marks, False)
+                    marks.setdefault(b1, []).append(self._swap_del(q, x))
+        self._carry(ol, len(ot), len(ot) + 1, n, marks, True)      # 줄 끝에 있던 지운 자리
+        return Line(nt, attr, gid, marks, ol.pre, ol.post)
 
 
 def blame_file(changes, get_text) -> dict:
@@ -261,13 +318,22 @@ def blame_file(changes, get_text) -> dict:
             b.step(after, c["q"], new_file=bh is None)
         prev_after = ah
     state = "deleted" if deleted_by is not None else "live"
-    return {"lines": gone_lines if state == "deleted" else b.lines, "groups": b.groups, "state": state,
+    return {"lines": gone_lines if state == "deleted" else b.shown_lines(), "groups": b.groups, "state": state,
             "created_by": created_by, "deleted_by": deleted_by, "readable": readable}
 
 
 def encode_line(line: Line, groups: dict, used: set) -> list:
-    """줄 → 조각 목록. 글 조각 [글, 질문, 묶음], 지운 자리 [None, 질문, 묶음]."""
+    """줄 → 조각 목록. 글 조각 [글, 질문, 묶음], 줄 안에서 지운 자리 [None, 질문, 묶음],
+    통째로 지운 줄 [None, 질문, 묶음, "pre"(이 줄 앞) 또는 "post"(이 줄 뒤)] — 지운 글은 묶음의 was에 있다."""
     segs, text, n = [], line.text, len(line.text)
+
+    def ghosts(gs, where):
+        for g in gs:
+            if g in groups:
+                segs.append([None, groups[g]["q"], g, where])
+                used.add(g)
+
+    ghosts(line.pre, "pre")
 
     def marks_at(off):
         for g in line.marks.get(off, ()):
@@ -288,6 +354,7 @@ def encode_line(line: Line, groups: dict, used: set) -> list:
         segs.append([text[i:j], q, g])
         i = j
     marks_at(n)
+    ghosts(line.post, "post")
     return segs
 
 

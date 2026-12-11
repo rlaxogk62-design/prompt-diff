@@ -422,7 +422,7 @@ def _first_line(store, rows, real, cfg) -> int:
         lines, _groups = _highlight(store, rows, text, text.replace("\r\n", "\n").replace("\r", "\n"), _sha1(data))
     except Exception:
         return 1
-    return next((i + 1 for i, segs in enumerate(lines) if any(q for _t, q, _g in segs)), 1)
+    return next((i + 1 for i, segs in enumerate(lines) if any(s[1] for s in segs)), 1)
 
 
 def open_file(store, sid, pkey, cfg, data_dir) -> dict:

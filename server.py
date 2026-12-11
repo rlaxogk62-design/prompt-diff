@@ -5,6 +5,8 @@
     py -3.13 -X utf8 server.py --db data/sim/pdiff.db --port 8797 --no-browser
 
 기록은 hook.py가 쓴다. 이 서버가 파일에 손대는 것은 둘뿐이다(edit.py): 창에서 직접 고쳐 저장하기, VS Code로 열기.
+켜지면 뒤에서 예전 대화를 불러온다(history.py — 이 PC의 대화 기록·파일 백업을 읽기만 하고, 바뀐 기록만 다시 읽는다).
+설정 "history": false면 불러오지 않는다.
 - /api/events  창이 붙어 있는 동안 열어 두는 연결. 기록이 바뀌면 바로 알린다(창이 떠 있는지도 이것으로 안다).
 - /api/state   세션 목록,  /api/board  한 세션의 질문과 파일,  /api/file  파일 하나 전체,  /api/ping  살아 있는지
 - /api/doc     고치기 시작할 때 지금 파일 내용,  POST /api/save  고친 글 저장,  POST /api/open  VS Code로 열기
@@ -30,11 +32,42 @@ sys.path.insert(0, str(HERE))
 
 import board  # noqa: E402
 import edit  # noqa: E402
-from config import db_file, load_config  # noqa: E402
+from config import VERSION, db_file, load_config  # noqa: E402
 from store import Store  # noqa: E402
 
 STATIC = HERE / "static"
 MAX_BODY = 8 * 1024 * 1024        # 저장 요청 최대 크기 (파일은 1MB까지, 따옴표 처리로 늘어나는 몫까지)
+HISTORY_EVERY = 90                # 예전 대화(바뀐 대화 기록)를 다시 살펴보는 간격(초)
+
+
+def history_loop(db: Path, app):
+    """뒤에서 예전 대화를 불러온다. 처음 한 번은 전부, 그 뒤로는 바뀐 대화 기록만."""
+    import traceback
+
+    import history
+
+    def log(msg):
+        try:
+            f = db.parent / "history.log"
+            if f.exists() and f.stat().st_size > 500_000:
+                f.unlink()
+            with open(f, "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + msg.rstrip() + "\n")
+        except Exception:
+            pass
+
+    while True:
+        try:
+            st = Store(db)
+            try:
+                app.importing = True
+                history.import_all(st, load_config(), log)
+            finally:
+                app.importing = False
+                st.close()
+        except Exception:
+            log(traceback.format_exc())
+        time.sleep(HISTORY_EVERY)
 
 
 class App:
@@ -45,6 +78,7 @@ class App:
         self.windows = 0           # 지금 붙어 있는 보기 창 수 (?w=app)
         self.last_hit = time.time()
         self.token = secrets.token_urlsafe(24)     # 저장 요청 열쇠 (켤 때마다 새로)
+        self.importing = False                      # 예전 대화를 불러오는 중
 
     def store(self):
         return Store(self.db)
@@ -54,7 +88,7 @@ class App:
             self.windows += d
 
     def ping(self):
-        return {"app": "prompt-diff", "db": str(self.db), "pid": os.getpid(), "windows": self.windows}
+        return {"app": "prompt-diff", "version": VERSION, "db": str(self.db), "pid": os.getpid(), "windows": self.windows}
 
     def state(self, since):
         st = self.store()
@@ -63,7 +97,11 @@ class App:
             if since is not None and since == str(rev):
                 return {"rev": rev, "same": True}
             ss = board.sessions(st)
-            return {"rev": rev, "sessions": ss, "latest": ss[0]["sid"] if ss else None,
+            # 따라갈 세션: 답을 쓰는 중인 세션 → 실시간으로 기록된 가장 최근 세션 → 가장 최근 세션
+            live = next((s for s in ss if s["running"]), None) or next(
+                (s for s in ss if s["count"] > s["imported"] or s["opened"]), None) or (ss[0] if ss else None)
+            return {"rev": rev, "version": VERSION, "sessions": ss, "latest": live["sid"] if live else None,
+                    "importing": self.importing,
                     "errors": self.errors(), "db": str(self.db), "demo": str(HERE / "demo") if (HERE / "demo").is_dir() else None, "token": self.token}
         finally:
             st.close()
@@ -244,6 +282,7 @@ def main():
     ap.add_argument("--port", type=int, default=int(cfg.get("port", 8796)))
     ap.add_argument("--no-browser", action="store_true", help="창을 띄우지 않는다")
     ap.add_argument("--idle-exit", type=int, default=0, help="이 초 동안 창도 요청도 없으면 스스로 끈다 (0 = 끄지 않음)")
+    ap.add_argument("--no-history", action="store_true", help="예전 대화를 불러오지 않는다")
     a = ap.parse_args()
 
     mimetypes.add_type("application/javascript", ".js")
@@ -264,6 +303,9 @@ def main():
                     httpd.shutdown()
                     return
         threading.Thread(target=watch, daemon=True).start()
+
+    if not a.no_history and cfg.get("history", True):
+        threading.Thread(target=history_loop, args=(app.db, app), daemon=True).start()
 
     if not a.no_browser:
         import window

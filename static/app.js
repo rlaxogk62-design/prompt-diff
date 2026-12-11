@@ -10,16 +10,18 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const WIN = new URLSearchParams(location.search).get('w') === 'app';
 const USER = -2;                       // 창에서 직접 고친 곳 (질문 번호 자리에 들어가는 값, 색은 회색)
-const KIND = { add: '새로 넣음', chg: '바꿈', del: '지움', new: '새 파일로 만듦' };
+const KIND = { add: '새로 넣음', chg: '바꿈', del: '지움', dl: '줄을 지움', new: '새 파일로 만듦' };
 const TOUCH = { added: '새 파일', modified: '고침', deleted: '지움' };
 const NOTE = {
   secret: '비밀 파일(.env 같은 것)이라 내용은 저장하지 않았습니다. 바뀐 사실만 남깁니다.',
   big: '1MB가 넘는 파일이라 내용은 저장하지 않았습니다. 바뀐 사실만 남깁니다.',
   binary: '글자 파일이 아니라(엑셀·그림 등) 내용은 저장하지 않았습니다. 바뀐 사실만 남깁니다.',
+  lost: '예전 대화에서 불러온 파일인데, 고치기 전·후 내용이 대화 기록과 백업에 남지 않아 바뀐 사실만 보입니다.',
 };
 
 const S = {
   rev: null, sessions: [], latest: null, sid: null, follow: true, board: null, act: 0, token: '',
+  view: 'sessions', runKey: '', importing: false, version: '',
   cards: new Map(), full: new Map(), color: new Map(), qn: new Map(), busy: false, again: false,
   open: null, openEl: null, listY: 0, fmeta: '', ed: null, notice: null,
 };
@@ -64,10 +66,13 @@ async function refresh() {
   S.busy = true;
   try {
     const st = await getJSON('/api/state');
+    if (st.version && S.version && st.version !== S.version && !dirty()) { location.reload(); return; }   // 새 판 서버로 바뀜
+    S.version = st.version || S.version;
     S.rev = st.rev;
     S.token = st.token || S.token;
     S.sessions = st.sessions || [];
     S.latest = st.latest;
+    S.importing = !!st.importing;
     showErrors(st.errors || []);
     if (st.db) {
       const dir = st.db.replace(/[\\/][^\\/]*$/, '');
@@ -80,16 +85,26 @@ async function refresh() {
     }
     if (!S.sessions.length) {
       $('#empty').classList.remove('hidden');
-      $('#board').classList.add('hidden');
-      setLive('첫 질문을 기다리는 중');
+      $('#emptyhead').textContent = S.importing ? '예전 대화를 불러오는 중입니다' : '아직 기록된 세션이 없습니다';
+      showView('none');
+      setLive(S.importing ? '예전 대화를 불러오는 중' : '세션을 기다리는 중');
       return;
     }
     $('#empty').classList.add('hidden');
-    const prev = S.sid;
-    const gone = !S.sessions.some(s => s.sid === S.sid);
-    if ((S.follow && !S.ed) || gone) S.sid = S.latest;      // 고치는 중에는 새 세션으로 넘어가지 않는다
+    // 답을 쓰는 중인 질문이 새로 생기면 그 세션의 질문 목록으로 넘어간다 (고치는 중에는 넘어가지 않는다)
+    const run = S.sessions.find(s => s.running);
+    const rk = run ? `${run.sid}:${run.count}` : '';
+    if (rk && rk !== S.runKey) S.follow = true;
+    S.runKey = rk;
+    if (run && S.follow && !S.ed) { S.view = 'board'; S.sid = run.sid; }
+    if (S.view === 'board' && !S.sessions.some(s => s.sid === S.sid)) S.view = 'sessions';
+    if (S.view === 'sessions') {
+      if (S.sid) { resetCards(); S.sid = null; S.board = null; }
+      renderSessionList();
+      return;
+    }
+    const prev = S.board && S.board.sid;
     if (S.sid !== prev) resetCards();
-    renderSessions();
     S.board = await getJSON('/api/board?sid=' + encodeURIComponent(S.sid));
     render();
   } catch (e) {
@@ -103,7 +118,7 @@ async function refresh() {
 function connect() {
   const es = new EventSource('/api/events' + (WIN ? '?w=app' : ''));
   es.onmessage = e => { if (Number(e.data) !== S.rev) refresh(); };
-  es.onerror = () => setLive('보기 서버가 꺼졌습니다 · 다음 질문 때 다시 켜집니다', 'off');
+  es.onerror = () => setLive('보기 서버가 꺼졌습니다 · 세션을 열거나 질문을 보내면 다시 켜집니다', 'off');
 }
 
 function showErrors(lines) {
@@ -114,21 +129,70 @@ function showErrors(lines) {
   p.classList.remove('hidden');
 }
 
-// ── 세션 고르기 ──
-function renderSessions() {
-  const wrap = $('#sesswrap'), sel = $('#sess');
-  wrap.classList.toggle('hidden', S.sessions.length < 2);
-  sel.innerHTML = S.sessions.map((s, i) =>
-    `<option value="${esc(s.sid)}"${s.sid === S.sid ? ' selected' : ''}>${md(s.started)} ${hm(s.started)} · 질문 ${s.count}개${i === 0 ? ' (최근)' : ''}</option>`).join('');
+// ── 세션 목록 (첫 화면): 질문 카드와 같은 모양. 누르면 그 세션의 질문 목록 ──
+function showView(v) {
+  $('#slist').classList.toggle('hidden', v !== 'sessions');
+  $('#board').classList.toggle('hidden', v !== 'board');
+  $('#bhead').classList.toggle('hidden', v !== 'board');
+  if (v !== 'board') { $('#impnote').classList.add('hidden'); $('#links').innerHTML = ''; }
 }
 
-$('#sess').addEventListener('change', e => {
-  if (dirty() && !confirm('저장하지 않은 고침이 있습니다. 버리고 다른 세션을 볼까요?')) { e.target.value = S.sid; return; }
-  S.sid = e.target.value;
-  S.follow = S.sid === S.latest;
+const folder = p => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(p || '');
+const sessTime = s => s.started || s.opened || s.last;
+const sessColor = sid => { let h = 0; for (const c of String(sid)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 8; };  // 순서가 바뀌어도 같은 색
+
+function sessionTags(s) {
+  if (s.running) return '<span class="state run">답 쓰는 중</span>';
+  if (!s.count) return '<span class="state">질문 전</span>';
+  if (s.imported >= s.count) return '<span class="state imp" title="Claude Code가 이 PC에 남긴 대화 기록에서 불러온 세션입니다">예전 대화</span>';
+  if (s.imported) return `<span class="state imp" title="앞 질문 ${s.imported}개는 대화 기록에서 불러왔습니다">앞 질문 ${s.imported}개 불러옴</span>`;
+  return '';
+}
+
+function renderSessionList() {
+  showView('sessions');
+  const run = S.sessions.find(s => s.running);
+  setLive(run ? `답 쓰는 중인 세션이 있습니다` : S.importing ? '예전 대화를 불러오는 중' : '세션을 고르면 질문이 보입니다', run ? 'run' : '');
+  $('#smeta').textContent = `${S.sessions.length}개 · 최근에 움직인 세션이 위 · 누르면 그 세션의 질문이 보입니다`
+    + (S.importing ? ' · 예전 대화를 불러오는 중' : '');
+  $('#ss').innerHTML = S.sessions.map(s => {
+    const t = sessTime(s);
+    const meta = esc(folder(s.project)) + (s.count ? ` · 질문 ${s.count}` : '') + (s.files ? ` · 파일 ${s.files} · +${s.adds} −${s.dels}` : '');
+    const title = (s.title || '').trim(), first = (s.first || '').trim();
+    const main = title || first;
+    return `<li class="q sc c${sessColor(s.sid)}" data-sid="${esc(s.sid)}" tabindex="0" role="button" title="${esc(s.project || '')}">`
+      + `<div class="qn"><b>${t ? `${md(t)} ${hm(t)}` : ''}</b><span>${meta}</span>${sessionTags(s)}</div>`
+      + (main ? `<p class="qt"><span>${esc(main)}</span></p>` : '<p class="qt none">아직 질문이 없습니다</p>')
+      + (title && first ? `<p class="qf"><span class="lab">첫 질문</span>${esc(first)}</p>` : '') + '</li>';
+  }).join('');
+}
+
+function openSession(sid) {
+  if (dirty() && !confirm('저장하지 않은 고침이 있습니다. 버리고 다른 세션을 볼까요?')) return;
+  const run = S.sessions.find(s => s.running);
+  S.view = 'board';
+  S.sid = sid;
+  S.follow = !!run && run.sid === sid;
   resetCards();
+  S.board = null;
   refresh();
+}
+
+function toList() {
+  if (dirty() && !confirm('저장하지 않은 고침을 버리고 세션 목록으로 갈까요?')) return;
+  S.view = 'sessions';
+  S.follow = false;                                      // 다음 질문을 보내기 전까지는 목록에 머문다
+  resetCards();
+  S.sid = null; S.board = null;
+  renderSessionList();
+  scrollTo({ top: 0 });
+}
+
+$('#ss').addEventListener('click', e => {
+  const li = e.target.closest('.sc');
+  if (li) openSession(li.dataset.sid);
 });
+$('#tolist').addEventListener('click', toList);
 
 function resetCards() {
   S.ed = null;
@@ -145,23 +209,43 @@ function render() {
   S.color.clear(); S.qn.clear();
   b.questions.forEach(q => { S.color.set(q.id, (q.n - 1) % 8); S.qn.set(q.id, q.n); });
   if (S.act > 0 && !S.qn.has(S.act)) S.act = 0;
-  $('#board').classList.remove('hidden');
+  showView('board');
+  renderBoardHead(b);
   renderQuestions(b.questions);
   renderFiles(b.files);
   syncOpen();
   applyAct();
   const run = b.questions.filter(q => q.status === 'running').pop();
   if (run) setLive(`질문 ${run.n} · 답 쓰는 중`, 'run');
-  else if (S.sid !== S.latest) setLive('지난 세션을 보는 중');
+  else if (!b.questions.length) setLive('첫 질문을 기다리는 중');
   else setLive('다음 질문을 기다리는 중');
   scheduleLinks();
   [200, 500, 900, 1400].forEach(t => setTimeout(scheduleLinks, t));   // 카드가 올라오는 동안 선도 따라가게
 }
 
+function renderBoardHead(b) {
+  const s = S.sessions.find(x => x.sid === b.sid) || {};
+  const t = sessTime(s);
+  const name = (b.title || s.title || '').trim();
+  $('#btitle').innerHTML = `${name ? `<b>${esc(name)}</b>` : ''}<span>${esc(folder(b.project || s.project))}`
+    + `${t ? ` · ${md(t)} ${hm(t)}` : ''} · 질문 ${b.questions.length}개</span>`;
+  const note = $('#impnote');
+  if (b.imported) {
+    note.textContent = (b.imported >= b.questions.length ? '예전 대화에서 불러온 세션입니다. ' : `앞 질문 ${b.imported}개는 예전 대화에서 불러왔습니다. `)
+      + '불러온 질문은 Claude가 파일 도구(Edit·Write)로 고친 파일만 되살렸습니다 — 명령어·파이썬으로 바뀐 파일은 '
+      + '대화 기록에 내용이 남지 않아 보이지 않습니다.';
+    note.classList.remove('hidden');
+  } else {
+    note.classList.add('hidden');
+  }
+}
+
 function renderQuestions(qs) {
   $('#qs').innerHTML = qs.slice().reverse().map(q => {
     const st = q.status === 'running' ? '<span class="state run">답 쓰는 중</span>'
-      : q.status === 'cut' ? '<span class="state cut">중간에 멈춤</span>' : '';
+      : q.status === 'cut' ? '<span class="state cut">중간에 멈춤</span>'
+      : q.status === 'merged' ? '<span class="state merged" title="답을 쓰는 중에 말을 보탰습니다. 그 뒤에 바뀐 것은 다음 질문 카드에 있습니다">도중에 말 보탬</span>'
+      : q.imported ? '<span class="state imp" title="예전 대화에서 불러온 질문 — 파일 도구로 고친 파일만 되살렸습니다">불러옴</span>' : '';
     const meta = `${hm(q.started)} · 파일 ${q.files}` + (q.files ? ` · +${q.adds} −${q.dels}` : '');
     return `<li class="q ${cls(q.id)}" data-q="${q.id}" tabindex="0" role="button">`
       + `<div class="qn"><b>질문 ${q.n}</b><span>${meta}</span>${st}</div>`
@@ -244,15 +328,51 @@ function fillCard(el) {
   el.innerHTML = `${head}${goneNote(f)}<div class="code">${excerptLines(f)}</div>`;
 }
 
+// 통째로 지운 줄: 줄 번호 자리에 '−', 흐린 글에 질문 색 취소선. 4줄 넘게 이어지면 2줄만 보이고 접는다
+const GHOST_FOLD = 4, GHOST_SHOW = 2, CLIP = /^… \d+줄 더$/;
+function ghostRows(gs, groups) {
+  const rows = [];
+  for (const [, q, g] of gs) {
+    const parts = String(groups[g] ? groups[g][2] : '').split('\n');
+    parts.forEach((t, i) => rows.push([t, q, g, i === parts.length - 1 && i >= 300 && CLIP.test(t)]));
+  }
+  const fold = rows.length > GHOST_FOLD;
+  let h = `<div class="ghost${fold ? ' fold' : ''}">`;
+  rows.forEach(([t, q, g, clip], i) => {
+    h += `<div class="ln gh ${cls(q)}${fold && i >= GHOST_SHOW ? ' more' : ''}" data-q="${q}" data-g="${g}">`
+      + `<span class="no">−</span><span class="tx">${clip ? `<i class="gclip">${esc(t)}</i>` : `<del>${esc(t)}</del>`}</span></div>`;
+  });
+  if (fold) h += `<div class="gmore" role="button" tabindex="0">지운 줄 ${rows.length - GHOST_SHOW}개 더 — 누르면 펼침</div>`;
+  return h + '</div>';
+}
+
 function lineHTML(no, segs, groups) {
+  let a = 0, b = segs.length;
+  while (a < b && segs[a][0] === null && segs[a][3] === 'pre') a++;
+  while (b > a && segs[b - 1][0] === null && segs[b - 1][3] === 'post') b--;
   let h = '';
-  for (const [t, q, g] of segs) {
-    if (t === null) { h += `<span class="dm ${cls(q)}" data-q="${q}" data-g="${g}"></span>`; continue; }
+  for (const [t, q, g] of segs.slice(a, b)) {
+    if (t === null) {                                    // 줄 안에서 지운 글: 그 자리에 흐린 글 + 취소선
+      const was = groups[g] ? groups[g][2] : '';
+      h += was ? `<del class="dt ${cls(q)}" data-q="${q}" data-g="${g}">${esc(was)}</del>`
+        : `<span class="dm ${cls(q)}" data-q="${q}" data-g="${g}"></span>`;
+      continue;
+    }
     if (q === 0) { h += esc(t); continue; }
     const isNew = groups[g] && groups[g][1] === 'new';
     h += `<mark class="h ${cls(q)}${isNew ? ' new' : ''}" data-q="${q}" data-g="${g}">${esc(t)}</mark>`;
   }
-  return `<div class="ln"><span class="no">${no}</span><span class="tx">${h}</span></div>`;
+  return (a ? ghostRows(segs.slice(0, a), groups) : '')
+    + `<div class="ln"><span class="no">${no}</span><span class="tx">${h}</span></div>`
+    + (b < segs.length ? ghostRows(segs.slice(b), groups) : '');
+}
+
+function openGhost(e) {
+  const m = e.target.closest('.gmore');
+  if (!m) return false;
+  m.parentElement.classList.add('open');
+  scheduleLinks();
+  return true;
 }
 
 function excerptLines(f) {
@@ -349,7 +469,7 @@ async function showOpen(jump, changed) {
   if (nt && nt.pk === pk && Date.now() - nt.t < 8000) ohMsg(nt.text, nt.kind);
   applyAct();
   if (jump) {                                            // 처음 칠한 곳까지 내려간다
-    const first = el.querySelector('.code mark.h, .code .dm');
+    const first = el.querySelector('.code mark.h, .code .dm, .code del.dt, .code .gh');
     const y = first ? first.getBoundingClientRect().top + scrollY - 210 : el.getBoundingClientRect().top + scrollY - 84;
     scrollTo({ top: Math.max(0, y) });
     el.querySelector('.back').focus({ preventScroll: true });
@@ -658,6 +778,7 @@ $('#qs').addEventListener('click', e => {
 });
 
 $('#files').addEventListener('click', e => {
+  if (openGhost(e)) return;
   const card = e.target.closest('.fc');
   if (!card || !card._f) return;
   const pk = card.dataset.pkey, f = card._f;
@@ -681,16 +802,18 @@ $('#open').addEventListener('click', e => {
   if (e.target.closest('.oh .quit')) { quitEdit(); return; }
   if (e.target.closest('.oh .save')) { saveEdit(); return; }
   if (e.target.closest('.ohmsg .force')) { saveEdit(true); return; }
-  const hit = e.target.closest('.chip, mark.h, .dm');
+  if (openGhost(e)) return;
+  const hit = e.target.closest('.chip, mark.h, .dm, del.dt, .gh');
   if (hit && hit.dataset.q !== '-1') setAct(Number(hit.dataset.q));
 });
 
 document.addEventListener('keydown', e => {
   if (S.ed && (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyS') { e.preventDefault(); saveEdit(); return; }
   if (e.key === 'Escape' && S.open && !S.ed) { closeFile(); return; }   // 고치는 중에는 Esc로 닫지 않는다
+  if (e.key === 'Escape' && S.view === 'board' && !S.ed) { toList(); return; }   // 파일이 닫혀 있으면 세션 목록으로
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const t = e.target;
-  if (t.classList && t.classList.contains('q')) { e.preventDefault(); t.click(); }
+  if (t.classList && (t.classList.contains('q') || t.classList.contains('gmore'))) { e.preventDefault(); t.click(); }
 });
 
 // ── 질문과 칠한 곳을 잇는 선 ──
@@ -747,7 +870,7 @@ let tipFor = null;
 function hideTip() { tip.classList.add('hidden'); tipFor = null; }
 
 document.addEventListener('mousemove', e => {
-  const m = e.target.closest ? e.target.closest('mark.h, .dm') : null;
+  const m = e.target.closest ? e.target.closest('mark.h, .dm, del.dt, .gh') : null;
   if (!m) { if (tipFor) hideTip(); return; }
   if (m !== tipFor) {
     tipFor = m;
@@ -758,8 +881,9 @@ document.addEventListener('mousemove', e => {
     let h = `<b>${esc(qlabel(q))}</b> · ${KIND[kind] || '바꿈'}${touch && touch.src === 'other' ? ' · 명령어·파이썬으로' : ''}`;
     const qq = S.board && S.board.questions.find(x => x.id === q);
     if (qq) h += `<div class="lab">${esc((qq.prompt || '').trim().split('\n')[0].slice(0, 80))}</div>`;
-    if (g && g[2] && (kind === 'chg' || kind === 'del')) {
-      h += `<div class="lab">${kind === 'del' ? '지운 글' : '바뀌기 전'}</div><div class="was">${esc(g[2])}</div>`;
+    if (g && g[2] && kind === 'chg') {                  // 지운 글은 제자리에 보이므로 바뀌기 전 글만
+      const was = g[2].length > 600 ? g[2].slice(0, 600) + '…' : g[2];
+      h += `<div class="lab">바뀌기 전</div><div class="was">${esc(was)}</div>`;
     }
     tip.innerHTML = h;
     tip.classList.remove('hidden');

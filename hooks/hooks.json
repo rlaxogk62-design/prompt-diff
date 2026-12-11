@@ -1,6 +1,13 @@
 {
-  "description": "질문을 보낼 때·파일 도구로 고칠 때·답이 끝날 때 기록기를 부릅니다. 셸을 거치지 않고 hooks\\run.cmd를 바로 엽니다.",
+  "description": "세션을 열 때·질문을 보낼 때·파일 도구로 고칠 때·답이 끝날 때 기록기를 부릅니다. 셸을 거치지 않고 hooks\\run.cmd를 바로 엽니다.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "cmd.exe", "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}\\hooks\\run.cmd"], "timeout": 30 }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

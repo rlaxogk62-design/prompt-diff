@@ -6,6 +6,8 @@
 hook.py가 질문을 받을 때마다 ensure_viewer()를 부른다.
 - 서버가 꺼져 있으면 pythonw로 뒤에서 켠다. 창도 요청도 30분 없으면 서버는 스스로 꺼진다.
 - 창이 닫혀 있으면 다시 띄우고, 떠 있으면 건드리지 않는다(창은 서버에 연결을 열어 두므로 서버가 안다).
+- 떠 있는 서버가 이 프로그램보다 옛 판이면(플러그인을 업데이트한 뒤) 그 서버를 끄고 그 창도 닫은 뒤 새로 켠다 —
+  그러지 않으면 창이 떠 있는 동안 옛 화면이 계속 쓰인다.
 - 창용 엣지 설정은 기록 폴더 안 window 폴더에 따로 둔다 — 평소 쓰는 엣지 프로필과 섞이지 않고,
   동기화도 끈다(--disable-sync).
 """
@@ -13,6 +15,7 @@ hook.py가 질문을 받을 때마다 ensure_viewer()를 부른다.
 import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -23,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from config import data_dir, db_file, key, load_config  # noqa: E402
+from config import VERSION, data_dir, db_file, key, load_config  # noqa: E402
 
 BROWSERS = [
     r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
@@ -36,6 +39,7 @@ DETACHED = 0x00000008 | 0x00000200      # DETACHED_PROCESS | CREATE_NEW_PROCESS_
 BREAKAWAY = 0x01000000                   # CREATE_BREAKAWAY_FROM_JOB: 부모가 작업 묶음에 있어도 빠져나오게
 IDLE_EXIT = 1800                         # 창도 요청도 없으면 30분 뒤 서버가 스스로 꺼짐
 OPENING_GRACE = 15                       # 창을 띄우고 이 초 안에는 다시 띄우지 않는다(창이 뜨는 중)
+NO_WINDOW = 0x08000000                   # CREATE_NO_WINDOW: 도우미 명령의 검은 창을 띄우지 않게
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 회사 프록시를 거치지 않게
 
@@ -142,12 +146,92 @@ def _recently_opened(profile) -> bool:
         return False
 
 
+def _vtuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return None
+
+
+def stale(info) -> bool:
+    """떠 있는 보기 서버가 이 프로그램보다 옛 판인가. 0.1.0은 판을 알려 주지 않았다. 더 새 판이면 그대로 둔다."""
+    theirs = info.get("version")
+    if theirs == VERSION:
+        return False
+    if theirs is None:
+        return True
+    a, b = _vtuple(theirs), _vtuple(VERSION)
+    return a is None or b is None or a < b
+
+
+def _alive(pid) -> bool:
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, int(pid))            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+    finally:
+        k.CloseHandle(h)
+
+
+def window_pids(profile) -> list:
+    """이 창용 설정 폴더(profile)로 뜬 엣지·크롬 창의 맨 위 프로세스 번호. 평소 쓰는 엣지는 잡지 않는다."""
+    ps = ("$p = $env:PDIFF_PROFILE.ToLower(); Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe'\" | "
+          "Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('--user-data-dir=') -and "
+          "$_.CommandLine.ToLower().Contains($p) -and $_.CommandLine -notmatch '--type=' } | "
+          "ForEach-Object { $_.ProcessId }")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
+                           text=True, timeout=20, env=dict(os.environ, PDIFF_PROFILE=str(profile)),
+                           creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in r.stdout.split() if x.isdigit()]
+
+
+def close_windows(profile) -> int:
+    """그 창들만 닫는다(닫기 신호, 5초 안에 안 닫히면 끝냄). 닫은 수를 돌려준다."""
+    pids = window_pids(profile)
+    for pid in pids:
+        subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True, timeout=10, creationflags=NO_WINDOW)
+    for pid in pids:
+        for _ in range(50):
+            if not _alive(pid):
+                break
+            time.sleep(0.1)
+        else:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=10,
+                           creationflags=NO_WINDOW)
+    return len(pids)
+
+
+def retire(info, port, profile):
+    """옛 판 보기 서버를 끄고 그 창도 닫는다 (창을 먼저 닫아야 옛 화면이 새 서버에 다시 붙지 않는다)."""
+    close_windows(profile)
+    pid = info.get("pid")
+    if isinstance(pid, int) and pid > 0 and pid != os.getpid():
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(50):
+        if ping(port, 0.2) is None:
+            return
+        time.sleep(0.1)
+
+
 def ensure_viewer(cfg=None, force=False) -> str:
     """서버와 창이 떠 있게 한다. 무엇을 했는지 한 줄로 돌려준다(기록용)."""
     cfg = cfg or load_config()
     port = int(cfg.get("port", 8796))
     db = db_file()
+    profile = data_dir() / "window"
     info = ping(port)
+    if info and info.get("app") == "prompt-diff" and key(info.get("db") or "") == key(db) and stale(info):
+        retire(info, port, profile)                      # 업데이트한 뒤: 옛 판 서버와 창을 새것으로
+        info, force = None, True
     if info is None:
         if not start_server(db, port):
             return "보기 서버를 켜지 못했습니다"
@@ -156,7 +240,6 @@ def ensure_viewer(cfg=None, force=False) -> str:
         return f"{port}번 포트를 다른 프로그램이 쓰고 있습니다"
     if key(info.get("db") or "") != key(db):
         return "다른 기록 파일을 보는 서버가 이미 떠 있습니다"
-    profile = data_dir() / "window"
     if not force and (info.get("windows") or _recently_opened(profile)):
         return "창이 이미 떠 있습니다"
     if not open_window(port, profile, float(cfg.get("window_ratio", 0.42))):

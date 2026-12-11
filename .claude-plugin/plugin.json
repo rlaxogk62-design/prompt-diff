@@ -1,5 +1,5 @@
 {
   "name": "prompt-diff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "질문마다 Claude가 바꾼 파일을 기록하고, 화면 오른쪽 창에 질문별 형광펜 색으로 칠해 보여 줍니다 (Windows, 파이썬 3 필요)."
 }

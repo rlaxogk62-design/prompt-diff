@@ -34,9 +34,12 @@ def question_text(prompt) -> str:
     return task.strip() or p
 
 
-def sessions(store, limit=30) -> list:
-    return [{"sid": r["session_id"], "short": (r["session_id"] or "")[:8], "started": r["started"],
-             "last": r["last"], "count": r["count"], "running": bool(r["running"]), "project": r["project"]}
+def sessions(store, limit=200) -> list:
+    """세션 카드 목록. imported: 예전 대화에서 불러온 질문 수 (count와 같으면 다 불러온 세션)."""
+    return [{"sid": r["session_id"], "short": (r["session_id"] or "")[:8], "started": r["started"] or r["opened"],
+             "last": r["last"], "count": r["count"], "running": bool(r["running"]), "project": r["project"],
+             "title": r["title"], "imported": r["imported"], "files": r["files"], "adds": r["adds"],
+             "dels": r["dels"], "first": question_text(r["first"] or "")[:400], "opened": r["opened"]}
             for r in store.sessions(limit)]
 
 
@@ -104,7 +107,8 @@ def _groups(res, lines) -> dict:
     """줄에 나오는 묶음만: 묶음 번호 → [질문, 종류, 바뀌기 전 글]."""
     out = {}
     for segs in lines:
-        for _text, _q, g in segs:
+        for seg in segs:
+            g = seg[2]
             if g and g not in out and g in res["groups"]:
                 d = res["groups"][g]
                 out[g] = [d["q"], d["k"], d["was"]]
@@ -112,9 +116,12 @@ def _groups(res, lines) -> dict:
 
 
 def build_board(store, sid) -> dict:
-    questions = [{"id": t["id"], "n": t["n"], "prompt": question_text(t["prompt"]), "status": t["status"],
+    turns = store.session_turns(sid)
+    rank = {t["id"]: i for i, t in enumerate(turns)}          # 질문 차례 = 보낸 때 순서 (불러온 질문이 앞에 끼어도)
+    questions = [{"id": t["id"], "n": i + 1, "prompt": question_text(t["prompt"]), "status": t["status"],
                   "started": t["started"], "ended": t["ended"], "files": t["files"],
-                  "adds": t["adds"], "dels": t["dels"]} for t in store.session_turns(sid)]
+                  "adds": t["adds"], "dels": t["dels"], "imported": t["src"] == "import"}
+                 for i, t in enumerate(turns)]
     by_file = {}
     for r in store.session_changes(sid):
         by_file.setdefault(r["pkey"], []).append(r)
@@ -127,7 +134,7 @@ def build_board(store, sid) -> dict:
              "state": "deleted" if last["kind"] == "deleted" else "live",
              "touch": _touch(rows),
              "readable": res["readable"], "nlines": len(res["enc"]),
-             "last": last["turn_id"], "order": last["id"]}
+             "last": last["turn_id"], "rank": rank.get(last["turn_id"], -1), "order": last["id"]}
         net = res.get("net")
         if net:
             f["adds"], f["dels"] = net
@@ -137,8 +144,12 @@ def build_board(store, sid) -> dict:
             f["groups"] = _groups(res, [ln for b in blocks for ln in b["lines"]])
         files.append(f)
     # 가장 최근 질문이 고친 파일이 위로, 같은 질문 안에서는 고친 차례대로
-    files.sort(key=lambda f: (-f["last"], f["order"]))
-    return {"sid": sid, "questions": questions, "files": files}
+    files.sort(key=lambda f: (-f["rank"], f["order"]))
+    info = store.session_info(sid)
+    imported = sum(1 for q in questions if q["imported"])
+    return {"sid": sid, "questions": questions, "files": files, "title": info["title"] if info else None,
+            "project": (info["project"] if info else None) or (store.session_project(sid)),
+            "imported": imported}
 
 
 def build_file(store, sid, pkey):

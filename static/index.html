@@ -13,7 +13,6 @@
 <header class="top">
   <div class="brand"><b>질문별 변경 기록</b></div>
   <div class="topright">
-    <label class="sess hidden" id="sesswrap"><span>세션</span><select id="sess" aria-label="세션 고르기"></select></label>
     <span class="badge" id="live">기록을 읽는 중</span>
   </div>
 </header>
@@ -22,12 +21,23 @@
   <p class="warnline hidden" id="errors"></p>
 
   <section class="card emptycard hidden" id="empty">
-    <div class="cardhead"><span class="kicker">시작</span>아직 기록된 질문이 없습니다</div>
+    <div class="cardhead"><span class="kicker">시작</span><span id="emptyhead">아직 기록된 세션이 없습니다</span></div>
     <ol class="steps">
       <li>Claude Code에서 일할 폴더로 세션을 엽니다<span class="hidden" id="demohint"> — 시험판은 <code id="demopath">prompt-diff\demo</code> 폴더</span>.</li>
-      <li>질문을 보냅니다. 이 창이 오른쪽에 저절로 뜨고, Claude가 고친 곳이 질문마다 다른 형광펜 색으로 칠해집니다.</li>
+      <li>질문을 보냅니다. Claude가 고친 곳이 질문마다 다른 형광펜 색으로 칠해집니다.</li>
     </ol>
   </section>
+
+  <section class="slist hidden" id="slist" aria-label="세션 목록">
+    <div class="colhead">세션 목록 <span class="meta" id="smeta">최근에 움직인 세션이 위 · 누르면 그 세션의 질문이 보입니다</span></div>
+    <ol class="qs ss" id="ss"></ol>
+  </section>
+
+  <div class="bhead hidden" id="bhead">
+    <button type="button" class="back" id="tolist">← 세션 목록</button>
+    <span class="btitle" id="btitle"></span>
+  </div>
+  <p class="impnote hidden" id="impnote"></p>
 
   <div class="board hidden" id="board">
     <svg class="links" id="links" aria-hidden="true"></svg>
@@ -39,7 +49,7 @@
       <div class="colhead"><span id="fhead">바뀐 파일</span> <span class="meta" id="fmeta"></span></div>
       <div id="files"></div>
       <div id="open" class="hidden"></div>
-      <p class="note legend">진한 칠은 그 질문이 바꾼 곳, 옅은 칠은 그 질문이 새로 만든 파일, 세로 막대는 지운 자리, 점선 카드는 지운 파일, 회색은 질문 밖에서 바뀐 곳(창에서 직접 고친 곳 포함)입니다.
+      <p class="note legend">진한 칠은 그 질문이 바꾼 곳, 옅은 칠은 그 질문이 새로 만든 파일, 흐린 글에 그은 줄은 그 질문이 지운 글(줄 번호 자리에 −가 있으면 통째로 지운 줄, 고치는 중에는 세로 막대), 점선 카드는 지운 파일, 회색은 질문 밖에서 바뀐 곳(창에서 직접 고친 곳 포함)입니다.
         칠한 곳에 마우스를 올리면 바뀌기 전 글이 보이고, 파일을 누르면 VS Code로 그 파일이 열립니다(처음 칠한 줄로). '창에서 보기'를 누르면 이 창에서 칠한 채로 보며 '고치기'로 고칠 수 있습니다.</p>
     </section>
   </div>
